@@ -26,9 +26,10 @@ USER_TEMPLATE = """# Reference FAQ Documents
 class GeneratorNode(BaseNode):
     node_key = "generator"
 
-    def __init__(self, llm: str = "gpt-4o-mini", temperature: float = 0.7):
+    def __init__(self, llm: str = "gpt-4o-mini", temperature: float = 0.7, next_node_key: str = FollowUpNode.node_key):
         self.llm = llm
         self.temperature = temperature
+        self.next_node_key = next_node_key
 
     async def run(self, state: NodeState) -> AsyncGenerator[StreamResponse, None]:
         client = get_openai_client()
@@ -79,7 +80,7 @@ class GeneratorNode(BaseNode):
                     else None
                 ),
             ),
-            next_node_key=FollowUpNode.node_key,
+            next_node_key=self.next_node_key,
         )
 
     def _build_context(self, documents: list[Document]) -> str:

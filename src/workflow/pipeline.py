@@ -8,6 +8,29 @@ from .models import NodeResult, NodeState, StreamResponse
 from .nodes import BaseNode, ClassifierNode, FollowUpNode, GeneratorNode, RetrieverNode
 
 
+class EvalPipeline:
+    def __init__(self):
+        self.nodes: dict[str, BaseNode] = {
+            RetrieverNode.node_key: RetrieverNode(),
+            GeneratorNode.node_key: GeneratorNode(llm="gpt-4o-mini", temperature=0.7, next_node_key="end"),
+        }
+        self.start_node_key = RetrieverNode.node_key
+
+    async def run(self, user_message: str) -> NodeState:
+        state = NodeState(user_message=user_message)
+        current_node_key = self.start_node_key
+
+        while current_node_key != "end":
+            node = self.nodes[current_node_key]
+            async for response in node.run(state):
+                if response.type == "node_result":
+                    result: NodeResult = response.value
+                    current_node_key = response.next_node_key
+                    state = result.output
+
+        return state
+
+
 class ChatPipeline:
     def __init__(self):
         self.nodes: dict[str, BaseNode] = {

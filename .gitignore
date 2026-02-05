@@ -16,3 +16,4 @@ __pycache__
 .vscode
 sandbox
 test.py
+eval_pipeline_result
