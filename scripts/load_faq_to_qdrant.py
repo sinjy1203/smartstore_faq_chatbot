@@ -1,5 +1,5 @@
+import json
 import os
-import pickle
 import uuid
 from pathlib import Path
 
@@ -21,9 +21,12 @@ EMBEDDING_DIMENSION = 1536
 BATCH_SIZE = 100
 
 
-def load_pkl(file_path: Path) -> dict[str, str]:
-    with open(file_path, "rb") as f:
-        return pickle.load(f)
+def load_jsonl(file_path: Path) -> list[dict]:
+    rows = []
+    with open(file_path, encoding="utf-8") as f:
+        for line in f:
+            rows.append(json.loads(line))
+    return rows
 
 
 def get_embeddings(client: OpenAI, texts: list[str]) -> list[list[float]]:
@@ -31,21 +34,25 @@ def get_embeddings(client: OpenAI, texts: list[str]) -> list[list[float]]:
     return [item.embedding for item in response.data]
 
 
-def create_points(questions: list[str], answers: list[str], embeddings: list[list[float]]) -> list[PointStruct]:
+def create_points(rows: list[dict], embeddings: list[list[float]]) -> list[PointStruct]:
     points = []
-    for question, answer, embedding in zip(questions, answers, embeddings, strict=True):
+    for row, embedding in zip(rows, embeddings, strict=True):
         point = PointStruct(
             id=str(uuid.uuid4()),
             vector=embedding,
-            payload={"question": question, "answer": answer},
+            payload={
+                "question": row["question"],
+                "answer": row["answer"],
+                "categories": row["categories"],
+            },
         )
         points.append(point)
     return points
 
 
 def main():
-    data_path = Path(__file__).parent.parent / "data" / "final_result.pkl"
-    faq_data = load_pkl(data_path)
+    data_path = Path(__file__).parent.parent / "data" / "faq.jsonl"
+    faq_data = load_jsonl(data_path)
     print(f"Loaded {len(faq_data)} FAQ items")
 
     openai_client = OpenAI(api_key=OPENAI_API_KEY)
@@ -61,21 +68,18 @@ def main():
     else:
         print(f"Collection {COLLECTION_NAME} already exists")
 
-    questions = list(faq_data.keys())
-    answers = list(faq_data.values())
-
     total_uploaded = 0
 
-    for i in range(0, len(questions), BATCH_SIZE):
-        batch_questions = questions[i : i + BATCH_SIZE]
-        batch_answers = answers[i : i + BATCH_SIZE]
+    for i in range(0, len(faq_data), BATCH_SIZE):
+        batch_rows = faq_data[i : i + BATCH_SIZE]
+        batch_questions = [row["question"] for row in batch_rows]
 
         embeddings = get_embeddings(openai_client, batch_questions)
-        batch_points = create_points(batch_questions, batch_answers, embeddings)
+        batch_points = create_points(batch_rows, embeddings)
 
         qdrant_client.upsert(collection_name=COLLECTION_NAME, points=batch_points)
         total_uploaded += len(batch_points)
-        print(f"Uploaded {total_uploaded}/{len(questions)} items")
+        print(f"Uploaded {total_uploaded}/{len(faq_data)} items")
 
     print(f"Done. Total uploaded: {total_uploaded} points")
 
